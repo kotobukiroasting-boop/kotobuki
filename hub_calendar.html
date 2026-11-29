@@ -46,7 +46,14 @@ tr.cf{background:rgba(217,72,43,.13)}#warnBar{margin-bottom:8px;font-weight:bold
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
 // ★ ここにFirebaseの設定（firebaseConfig）を貼り付けてください。nullのままだと各端末ローカルのみで動きます。
-const FIREBASE_CONFIG = null;
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyA1Tc_SecQx_EyTM1VJucUmfYy6o7nINKc",
+  authDomain: "kotobuki-coffee-note.firebaseapp.com",
+  projectId: "kotobuki-coffee-note",
+  storageBucket: "kotobuki-coffee-note.firebasestorage.app",
+  messagingSenderId: "393587229448",
+  appId: "1:393587229448:web:f1148bebff9921896b62bd"
+};
 const BRANDS=["Kotobuki焙煎","Jiina lakshmi","SUP COFFEE","KYONO COFFEE","Aims Drop","TOMO COFFEE","SMOOTH COFFEE","yoruno coffee","le chat noir with coffee"];
 const HOL={"2027-01-01":1,"2027-01-11":1,"2027-02-11":1,"2027-02-23":1,"2027-03-21":1,"2027-03-22":1,"2027-04-29":1,"2027-05-03":1,"2027-05-04":1,"2027-05-05":1};
 const $=id=>document.getElementById(id);
