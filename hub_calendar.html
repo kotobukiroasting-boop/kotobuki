@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HUB 営業カレンダー作成ツール</title>
+<style>
+:root{--bg:#f6f4ef;--fg:#222;--card:#fff;--line:#ddd;--ac:#2f6fb3}
+@media(prefers-color-scheme:dark){:root{--bg:#1e1f22;--fg:#eee;--card:#2a2c30;--line:#444;--ac:#6aa8e8}}
+body{margin:0;font-family:"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--fg)}
+.wrap{max-width:1000px;margin:auto;padding:16px}
+h1{font-size:20px}h2{font-size:16px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+select,input,button{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
+button{cursor:pointer}button.p{background:var(--ac);color:#fff;border-color:var(--ac)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{border-bottom:1px solid var(--line);padding:4px;text-align:left;white-space:nowrap}
+.sun{color:#d9482b}.sat{color:#4a55c8}
+.t{display:inline-flex;gap:3px;align-items:center}
+input[type=time]{width:92px}
+canvas{width:100%;max-width:640px;border:1px solid var(--line);border-radius:8px}
+.logos{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;font-size:13px}
+.scroll{overflow-x:auto}small{opacity:.7}
+.warn{color:#d9482b;font-weight:bold;font-size:13px}.info{opacity:.75;font-size:12px}
+tr.cf{background:rgba(217,72,43,.13)}#warnBar{margin-bottom:8px;font-weight:bold;color:#d9482b}
+</style></head><body><div class="wrap">
+<h1>☕ HUB 営業カレンダー作成ツール</h1>
+
+<div class="card"><h2>① 入力する人・月を選ぶ</h2>
+<div class="row">
+<label>月 <input type="month" id="month" value="2027-01"></label>
+<label>バリスタ <select id="brand"></select></label>
+<button id="clear">この月の自分の入力をクリア</button>
+</div>
+<small>各自「午前/1部」「夜/2部」に時間を入れてください。2部制でない日は2部を空欄に。お休みは「休」にチェック。入力は自動でこのブラウザに保存されます。</small></div>
+
+<div class="card"><h2>② 予定を入力</h2><div id="warnBar"></div><div class="scroll"><table id="tbl"></table></div></div>
+
+<div class="card"><h2>③ みんなの予定を集める</h2>
+<div class="row">
+<button id="exp">自分の分を書き出し（.json）</button>
+<label>他の人のファイルを取り込み <input type="file" id="imp" accept=".json" multiple></label>
+<button id="expAll">全員分を書き出し</button>
+</div>
+<small>各バリスタが「自分の分を書き出し」→ 管理者に送る → 管理者が「取り込み」で全員分を合体。</small></div>
+
+<div class="card"><h2>④ ロゴ登録（任意）</h2>
+<div class="logos" id="logos"></div>
+<small>未登録のブランドは名前の文字で表示されます。</small></div>
+
+<div class="card"><h2>⑤ Instagram用画像</h2>
+<div class="row" style="margin-bottom:8px">
+<label>背景画像（任意） <input type="file" id="bgf" accept="image/*"></label>
+<button class="p" id="dl">PNGをダウンロード</button></div>
+<canvas id="cv" width="1080" height="1080"></canvas></div>
+</div>
+<script>
+const BRANDS=["Kotobuki焙煎","Jiina lakshmi","SUP COFFEE","KYONO COFFEE","Aims Drop","TOMO COFFEE","SMOOTH COFFEE","yoruno coffee","le chat noir with coffee"];
+const HOL={"2027-01-01":1,"2027-01-11":1,"2027-02-11":1,"2027-02-23":1,"2027-03-21":1,"2027-03-22":1,"2027-04-29":1,"2027-05-03":1,"2027-05-04":1,"2027-05-05":1};
+const $=id=>document.getElementById(id);
+let S={data:{},logos:{}};
+try{S=Object.assign(S,JSON.parse(localStorage.getItem("hubcal")||"{}"))}catch(e){}
+const save=()=>{try{localStorage.setItem("hubcal",JSON.stringify(S))}catch(e){alert("保存容量がいっぱいです。ロゴを小さくしてください")}};
+const WD=["日","月","火","水","木","金","土"];
+const pad=n=>String(n).padStart(2,"0");
+const key=(y,m,d)=>`${y}-${pad(m)}-${pad(d)}`;
+const ym=()=>{const[v1,v2]=$("month").value.split("-").map(Number);return[v1,v2]};
+BRANDS.forEach(b=>$("brand").add(new Option(b,b)));
+
+function buildTable(){
+  const[y,m]=ym(),b=$("brand").value,n=new Date(y,m,0).getDate();
+  const D=(S.data[b]=S.data[b]||{});
+  let h="<tr><th>日</th><th>休</th><th>1部（午前など）</th><th>2部（夜など）</th><th>他の人の予定</th></tr>";
+  for(let d=1;d<=n;d++){
+    const k=key(y,m,d),w=new Date(y,m-1,d).getDay(),e=D[k]||{};
+    const a=e.a||["",""],c=e.b||["",""];
+    const cl=(w==0||HOL[k])?"sun":w==6?"sat":"";
+    h+=`<tr data-k="${k}"><td class="${cl}">${d}(${WD[w]})</td>
+    <td><input type="checkbox" class="off" ${e.off?"checked":""}></td>
+    <td><span class="t"><input type="time" class="a0" value="${a[0]}">〜<input type="time" class="a1" value="${a[1]}"></span></td>
+    <td><span class="t"><input type="time" class="b0" value="${c[0]}">〜<input type="time" class="b1" value="${c[1]}"></span></td><td class="w"></td></tr>`;
+  }
+  $("tbl").innerHTML=h;refreshWarn();
+}
+$("tbl").addEventListener("input",e=>{
+  const tr=e.target.closest("tr[data-k]");if(!tr)return;
+  const b=$("brand").value,k=tr.dataset.k,q=s=>tr.querySelector(s);
+  const ent={off:q(".off").checked,a:[q(".a0").value,q(".a1").value],b:[q(".b0").value,q(".b1").value]};
+  S.data[b]=S.data[b]||{};
+  if(!ent.off&&!ent.a[0]&&!ent.a[1]&&!ent.b[0]&&!ent.b[1])delete S.data[b][k];else S.data[b][k]=ent;
+  save();draw();refreshWarn();
+});
+$("clear").onclick=()=>{const[y,m]=ym(),b=$("brand").value;
+  if(!confirm(`${b} の ${y}年${m}月の入力を消しますか？`))return;
+  const D=S.data[b]||{};Object.keys(D).forEach(k=>{if(k.startsWith(`${y}-${pad(m)}-`))delete D[k]});
+  save();buildTable();draw()};
+$("month").onchange=()=>{buildTable();draw()};$("brand").onchange=buildTable;
+
+// logos
+const IM={};
+function loadLogo(b){if(!S.logos[b])return;const i=new Image();i.onload=()=>{IM[b]=i;draw()};i.src=S.logos[b]}
+function buildLogos(){
+  $("logos").innerHTML=BRANDS.map((b,i)=>`<div>${b}<br><input type="file" accept="image/*" data-i="${i}">${S.logos[b]?" ✅":""}</div>`).join("");
+  $("logos").querySelectorAll("input").forEach(inp=>inp.onchange=e=>{
+    const b=BRANDS[+inp.dataset.i],f=e.target.files[0];if(!f)return;
+    const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{
+      const s=Math.min(1,240/Math.max(i.width,i.height)),c=document.createElement("canvas");
+      c.width=i.width*s;c.height=i.height*s;c.getContext("2d").drawImage(i,0,0,c.width,c.height);
+      S.logos[b]=c.toDataURL("image/png");save();loadLogo(b);buildLogos()};i.src=r.result};r.readAsDataURL(f)});
+}
+let BG=null;
+$("bgf").onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{BG=i;draw()};i.src=URL.createObjectURL(f)};
+
+// import/export
+function dl(name,obj){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(obj)],{type:"application/json"}));a.download=name;a.click()}
+$("exp").onclick=()=>{const b=$("brand").value;
+  const n=monthConflicts(b);if(n&&!confirm(`他の人と時間が重複している日が ${n} 日あります。このまま書き出しますか？`))return;
+  dl(`hub_${b}.json`,{data:{[b]:S.data[b]||{}},logos:S.logos[b]?{[b]:S.logos[b]}:{}})};
+$("expAll").onclick=()=>dl("hub_all.json",S);
+$("imp").onchange=async e=>{const skipped=[];
+  for(const f of e.target.files){try{const j=JSON.parse(await f.text());
+    for(const b in j.data||{}){S.data[b]=S.data[b]||{};
+      for(const k in j.data[b]){const ne=j.data[b][k],c=ne.off?{hard:[]}:conflicts(b,k,ne);
+        if(c.hard.length)skipped.push(`${k} ${b}（${c.hard.join("、")}と重複）`);else S.data[b][k]=ne}}
+    for(const b in j.logos||{})if(!S.logos[b])S.logos[b]=j.logos[b];
+  }catch(x){alert(f.name+" を読み込めませんでした")}}
+  save();BRANDS.forEach(loadLogo);buildTable();buildLogos();draw();e.target.value="";
+  if(skipped.length)alert("次の予定は他の人と時間が重複していたため、取り込まずにスキップしました（既存の予定は変更していません）：\n\n"+skipped.join("\n"))};
+
+// conflict check
+const tm=t=>{const[h,m]=t.split(":").map(Number);return h*60+m};
+const slots=e=>[e.a,e.b].filter(p=>p&&p[0]).map(p=>[tm(p[0]),p[1]?tm(p[1]):tm(p[0])+1]);
+function conflicts(b,k,e){
+  const hard=[],soft=[],mine=slots(e);
+  BRANDS.forEach(o=>{if(o===b)return;const oe=(S.data[o]||{})[k];if(!oe||oe.off)return;
+    const os=slots(oe);if(!os.length)return;
+    (mine.some(x=>os.some(y=>x[0]<y[1]&&y[0]<x[1]))?hard:soft).push(o)});
+  return{hard,soft}}
+const timesOf=e=>[range(e.a),range(e.b)].filter(Boolean).join(" / ");
+function monthConflicts(b){const[y,m]=ym(),pre=`${y}-${pad(m)}-`;let n=0;
+  const D=S.data[b]||{};for(const k in D){if(!k.startsWith(pre)||D[k].off)continue;if(conflicts(b,k,D[k]).hard.length)n++}return n}
+function refreshWarn(){
+  const b=$("brand").value;
+  document.querySelectorAll("#tbl tr[data-k]").forEach(tr=>{
+    const k=tr.dataset.k,e=(S.data[b]||{})[k],td=tr.querySelector(".w");let h="",bad=false;
+    if(e&&!e.off&&slots(e).length){
+      const c=conflicts(b,k,e);
+      if(c.hard.length){bad=true;h=`<span class="warn">⚠ 時間が重複：${c.hard.join("、")}</span> `}
+      if(c.soft.length)h+=`<span class="info">同日：${c.soft.join("、")}</span>`;
+    }else{
+      const o=BRANDS.filter(x=>x!==b&&S.data[x]&&S.data[x][k]&&!S.data[x][k].off&&slots(S.data[x][k]).length);
+      if(o.length)h=`<span class="info">すでに：${o.map(x=>x+" "+timesOf(S.data[x][k])).join("、")}</span>`;
+    }
+    td.innerHTML=h;tr.classList.toggle("cf",bad)});
+  const n=monthConflicts(b);
+  $("warnBar").textContent=n?`⚠ 他の人と時間が重複している日が ${n} 日あります（赤い行）。調整してください。`:"";
+}
+// drawing
+const fmt=t=>{if(!t)return"";const[h,m]=t.split(":").map(Number);return m?`${h}時${m}分`:`${h}時`};
+const range=p=>{if(!p||(!p[0]&&!p[1]))return"";return`${fmt(p[0])}〜${fmt(p[1])}`};
+const F='"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif';
+function fit(c,t,max,size,wt="bold"){let s=size;c.font=`${wt} ${s}px ${F}`;while(c.measureText(t).width>max&&s>9){s--;c.font=`${wt} ${s}px ${F}`}}
+function draw(){
+  const cv=$("cv"),c=cv.getContext("2d"),[y,m]=ym();
+  const g=c.createLinearGradient(0,0,0,1080);g.addColorStop(0,"#5f8fc6");g.addColorStop(1,"#c3d8ee");
+  c.fillStyle=g;c.fillRect(0,0,1080,1080);
+  if(BG){const s=Math.max(1080/BG.width,1080/BG.height);c.drawImage(BG,(1080-BG.width*s)/2,(1080-BG.height*s)/2,BG.width*s,BG.height*s)}
+  c.fillStyle="#fff";c.textBaseline="alphabetic";
+  c.font=`italic 84px "Snell Roundhand","Apple Chancery",cursive,serif`;c.textAlign="left";
+  c.fillText(["January","February","March","April","May","June","July","August","September","October","November","December"][m-1],50,150);
+  c.font=`100px ${F}`;c.textAlign="center";c.fillText(m,540,160);
+  c.font=`italic 64px "Snell Roundhand","Apple Chancery",cursive,serif`;c.textAlign="right";c.fillText(y,1030,145);
+  c.font=`22px ${F}`;c.textAlign="center";
+  const x0=48,gap=4,cw=(984-6*gap)/7;
+  WD.forEach((w,i)=>{c.fillStyle=i==0?"#ff7a59":i==6?"#8d94ff":"#fff";c.fillText(["SUN","MON","TUE","WED","THU","FRI","SAT"][i],x0+i*(cw+gap)+cw/2,262)});
+  const first=new Date(y,m-1,1).getDay(),n=new Date(y,m,0).getDate(),rows=Math.ceil((first+n)/7);
+  const top=278,ch=(1030-top-(rows-1)*gap)/rows;
+  for(let d=1;d<=n;d++){
+    const idx=first+d-1,col=idx%7,r=Math.floor(idx/7),x=x0+col*(cw+gap),yy=top+r*(ch+gap),k=key(y,m,d);
+    c.fillStyle="rgba(255,255,255,.86)";c.fillRect(x,yy,cw,ch);
+    c.textAlign="left";c.font=`22px ${F}`;
+    c.fillStyle=(col==0||HOL[k])?"#d9482b":col==6?"#4a55c8":"#333";c.fillText(d,x+8,yy+24);
+    // collect
+    const groups=[];let off=false;
+    BRANDS.forEach(b=>{const e=(S.data[b]||{})[k];if(!e)return;
+      if(e.off){off=true;return}
+      const ts=[range(e.a),range(e.b)].filter(Boolean);if(ts.length)groups.push({b,ts,start:(e.a&&e.a[0])||(e.b&&e.b[0])||""})});
+    groups.sort((p,q)=>p.start.localeCompare(q.start));
+    c.textAlign="center";const cx=x+cw/2;
+    if(!groups.length){
+      if(off&&!groups.length){c.fillStyle="#d9482b";c.beginPath();c.arc(cx,yy+ch/2+8,26,0,7);c.fill();c.fillStyle="#fff";c.font=`bold 26px ${F}`;c.fillText("休",cx,yy+ch/2+17)}
+      continue}
+    if(groups.length==1){
+      const G=groups[0];let ty=yy+24;
+      G.ts.forEach(t=>{c.fillStyle="#111";fit(c,t,cw-8,17);c.fillText(t,cx+(G.ts.length==1?0:0),ty);ty+=20});
+      const ls=Math.min(cw-24,yy+ch-ty-6,66);drawBrand(c,G.b,cx,ty+2,ls,ls)
+    }else{
+      const rh=(ch-30)/groups.length;
+      groups.forEach((G,i)=>{const ry=yy+30+i*rh,ls=Math.min(rh-4,36);
+        drawBrand(c,G.b,x+6+ls/2,ry+rh/2-ls/2,ls,ls,true);
+        c.fillStyle="#111";c.textAlign="left";
+        G.ts.forEach((t,j)=>{fit(c,t,cw-ls-16,13);c.fillText(t,x+ls+10,ry+rh/2+(G.ts.length==1?5:j*15-1))});c.textAlign="center"})
+    }
+  }
+}
+function drawBrand(c,b,cx,y,w,h,leftAligned){
+  const im=IM[b];
+  if(im){const s=Math.min(w/im.width,h/im.height),iw=im.width*s,ih=im.height*s;c.drawImage(im,cx-iw/2,y+(h-ih)/2,iw,ih)}
+  else{c.fillStyle="#555";fit(c,b,Math.max(w,60),Math.min(14,h/3),"600");const words=b.split(" ");
+    if(!leftAligned){words.slice(0,3).forEach((wd,i)=>c.fillText(wd,cx,y+14+i*15))}else c.fillText(b.split(" ")[0],cx,y+h/2+4)}
+}
+$("dl").onclick=()=>{const[y,m]=ym(),a=document.createElement("a");a.href=$("cv").toDataURL("image/png");a.download=`HUB_${y}_${pad(m)}.png`;a.click()};
+BRANDS.forEach(loadLogo);buildTable();buildLogos();draw();
+</script></body></html>
